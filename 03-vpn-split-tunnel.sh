@@ -89,6 +89,8 @@ APPS=()
 BYPASS_USER=""
 DRY_RUN=false
 NO_SYSTEMD=false
+ACTION=""           # "" (add apps) | "list" | "remove" | "teardown"
+REMOVE_TARGET=""
 
 usage() { sed -n '2,55p' "$0" | grep '^#' | sed 's/^# \?//'; exit 0; }
 
@@ -96,9 +98,9 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --app)      APPS+=("$2"); shift 2 ;;
     --user)     BYPASS_USER="$2"; shift 2 ;;
-    --list)     list_apps; exit 0 ;;
-    --remove)   remove_app "$2"; exit 0 ;;
-    --teardown) teardown; exit 0 ;;
+    --list)     ACTION="list"; shift ;;
+    --remove)   ACTION="remove"; REMOVE_TARGET="$2"; shift 2 ;;
+    --teardown) ACTION="teardown"; shift ;;
     --no-systemd) NO_SYSTEMD=true; shift ;;
     --dry-run)  DRY_RUN=true; shift ;;
     --help|-h)  usage ;;
@@ -108,7 +110,7 @@ done
 
 [[ $EUID -ne 0 ]] && { err "Run as root: sudo bash $0 --app <appname>"; exit 1; }
 
-if [[ ${#APPS[@]} -eq 0 ]]; then
+if [[ -z "$ACTION" ]] && [[ ${#APPS[@]} -eq 0 ]]; then
   err "No apps specified. Example: sudo bash $0 --app zoom --app discord"
   echo "  Run with --help for full usage."
   exit 1
@@ -201,6 +203,14 @@ teardown() {
   rmdir /etc/netns/"$NS" 2>/dev/null || true
   ok "All VPN bypass infrastructure removed"
 }
+
+# Dispatch deferred --list / --remove / --teardown now that their functions
+# (and the user/detection helpers they depend on) are defined.
+case "$ACTION" in
+  list)     list_apps; exit 0 ;;
+  remove)   remove_app "$REMOVE_TARGET"; exit 0 ;;
+  teardown) teardown; exit 0 ;;
+esac
 
 # ── Detect interfaces ─────────────────────────────────────────────────────────
 hdr "Detecting Network Configuration"

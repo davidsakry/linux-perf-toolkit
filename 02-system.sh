@@ -41,13 +41,14 @@ hdr()  { echo -e "\n${BOLD}${BLUE}[$*]${NC}"; }
 VM_SYSCTL_FILE="/etc/sysctl.d/99-system-perf.conf"
 DRY_RUN=false
 SKIP_SERVICES=false
+DO_ROLLBACK=false
 
 for arg in "$@"; do
   case $arg in
     --dry-run)     DRY_RUN=true ;;
-    --rollback)    do_rollback; exit 0 ;;
+    --rollback)    DO_ROLLBACK=true ;;
     --no-services) SKIP_SERVICES=true ;;
-    --help|-h)     sed -n '2,32p' "$0" | grep '^#' | sed 's/^# \?//'; exit 0 ;;
+    --help|-h)     sed -n '2,29p' "$0" | grep '^#' | sed 's/^# \?//'; exit 0 ;;
     *) err "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -68,6 +69,9 @@ do_rollback() {
   ok "plocate-updatedb timer delay removed"
   echo -e "\n${GREEN}Rollback complete.${NC}"
 }
+
+# Dispatch deferred --rollback now that do_rollback is defined.
+$DO_ROLLBACK && { do_rollback; exit 0; }
 
 # ── Detection helpers ─────────────────────────────────────────────────────────
 has_gpu() { lspci 2>/dev/null | grep -qi "$1"; }

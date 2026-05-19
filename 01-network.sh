@@ -36,13 +36,14 @@ hdr()  { echo -e "\n${BOLD}${BLUE}[$*]${NC}"; }
 SYSCTL_FILE="/etc/sysctl.d/99-network-perf.conf"
 ROLLBACK_FILE="/etc/sysctl.d/99-network-perf.conf.bak"
 DRY_RUN=false
+DO_ROLLBACK=false
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 for arg in "$@"; do
   case $arg in
     --dry-run)  DRY_RUN=true ;;
-    --rollback) do_rollback; exit 0 ;;
-    --help|-h)  sed -n '2,30p' "$0" | grep '^#' | sed 's/^# \?//'; exit 0 ;;
+    --rollback) DO_ROLLBACK=true ;;
+    --help|-h)  sed -n '2,23p' "$0" | grep '^#' | sed 's/^# \?//'; exit 0 ;;
     *) err "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -106,6 +107,9 @@ bbr_available() {
   modprobe tcp_bbr 2>/dev/null || true
   grep -q bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null
 }
+
+# Dispatch deferred actions now that all functions are defined.
+$DO_ROLLBACK && { do_rollback; exit 0; }
 
 # ── Step 1: WiFi power management ────────────────────────────────────────────
 hdr "WiFi Power Management"
