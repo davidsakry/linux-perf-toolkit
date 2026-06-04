@@ -193,6 +193,7 @@ teardown() {
   hdr "Tearing down VPN bypass namespace"
   ip netns del "$NS" 2>/dev/null && ok "Namespace '$NS' deleted" || warn "Namespace not active"
   ip link del "$VBH" 2>/dev/null && ok "veth pair removed" || warn "veth not present"
+  ip rule del from "$NET" lookup main priority 100 2>/dev/null && ok "escape rule removed" || true
   iptables -t nat -D POSTROUTING -s "$NET" -o "$(detect_physical_if)" -j MASQUERADE 2>/dev/null || true
   iptables -D FORWARD -i "$VBH" -j ACCEPT 2>/dev/null || true
   iptables -D FORWARD -o "$VBH" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
@@ -275,9 +276,23 @@ ip netns exec "\$NS" ip link set "\$VBN" up
 ip netns exec "\$NS" ip link set lo up
 ip netns exec "\$NS" ip route add default via "\$HOST_IP"
 
+# No IPv6 inside the namespace (there's no v6 route here). Without this, apps can
+# hang trying AAAA records that never connect — a common, baffling failure mode.
+ip netns exec "\$NS" sysctl -qw net.ipv6.conf.all.disable_ipv6=1
+ip netns exec "\$NS" sysctl -qw net.ipv6.conf.default.disable_ipv6=1
+
 # DNS for namespace: go straight to Cloudflare, bypassing the VPN's DNS
 mkdir -p /etc/netns/"\$NS"
 printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/netns/"\$NS"/resolv.conf
+
+# ── THE ESCAPE RULE — essential for modern WireGuard VPNs (Surfshark, Mullvad…) ──
+# These install a policy rule like "not from all fwmark 0x... lookup <vpn-table>",
+# which forces ALL un-marked traffic — including this namespace's forwarded packets —
+# back into the tunnel, silently defeating the bypass. This higher-priority rule sends
+# namespace-sourced traffic to the main table (unsuppressed) so it follows the real
+# physical default route instead. Without it, the namespace can't reach the internet.
+ip rule del from "\$NET" lookup main priority 100 2>/dev/null || true
+ip rule add from "\$NET" lookup main priority 100
 
 # NAT: masquerade namespace traffic out the physical interface
 iptables -t nat -A POSTROUTING -s "\$NET" -o "\$PHYSICAL_IF" -j MASQUERADE
@@ -316,6 +331,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=${SETUP_SCRIPT}
 ExecStop=/bin/bash -c 'ip netns del ${NS} 2>/dev/null; ip link del ${VBH} 2>/dev/null; \
+  ip rule del from ${NET} lookup main priority 100 2>/dev/null; \
   iptables -t nat -D POSTROUTING -s ${NET} -o ${PHYSICAL_IF} -j MASQUERADE 2>/dev/null; \
   iptables -D FORWARD -i ${VBH} -j ACCEPT 2>/dev/null; \
   iptables -D FORWARD -o ${VBH} -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null; true'
